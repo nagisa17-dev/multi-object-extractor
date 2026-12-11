@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Multi-Object Extractor</title>
+  <rect x="102" y="225" width="634" height="634" rx="87" ry="87" fill="none" stroke="#1F2937" stroke-width="36"/>
+  <rect x="158" y="281" width="248" height="248" rx="25" ry="25" fill="#1F2937"/>
+  <rect x="158" y="554" width="248" height="248" rx="25" ry="25" fill="#1F2937"/>
+  <rect x="431" y="554" width="248" height="248" rx="25" ry="25" fill="#1F2937"/>
+  <rect x="574" y="98" width="288" height="288" rx="35" ry="35" fill="#4F46E5"/>
+</svg>

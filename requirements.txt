@@ -1,0 +1,5 @@
+pillow==12.2.0
+numpy==2.4.4
+opencv-python==4.13.0.92
+tkinterdnd2==0.4.3
+sv-ttk==2.6.1

@@ -1,0 +1,13 @@
+build/
+dist/
+__pycache__/
+.pytest_cache/
+logs/
+output/
+config.json
+venv/
+.venv/
+.env
+*.log
+assets/_preview_*.png
+tests/fixtures/*.png

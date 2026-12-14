@@ -22,6 +22,7 @@ from src.constants import (
     SPLIT_KERNEL_MIN,
     USE_SUBFOLDER_DEFAULT,
 )
+from src.i18n import DEFAULT_LANGUAGE, LANGUAGES
 from src.utils.config import SETTINGS_PATH
 from src.utils.logger import get_logger
 
@@ -43,6 +44,7 @@ class UserSettings:
     split_kernel: int = SPLIT_KERNEL  # v3.5: 가는 연결부 분리 폭 (0 = 끔)
     last_output_dir: str = ""  # 빈 문자열 = 미설정 → DEFAULT_OUTPUT_DIR 사용
     use_subfolder: bool = USE_SUBFOLDER_DEFAULT  # v3.4: 원본이름 하위 폴더에 저장
+    language: str = DEFAULT_LANGUAGE  # v3.7: 화면 언어 (ko / en)
 
     def clamp(self) -> "UserSettings":
         """범위를 벗어난 값을 안전한 범위로 보정."""
@@ -68,6 +70,8 @@ class UserSettings:
         # JSON 이 bool 이 아닌 값을 주면 기본값으로.
         if not isinstance(self.use_subfolder, bool):
             self.use_subfolder = USE_SUBFOLDER_DEFAULT
+        if self.language not in LANGUAGES:
+            self.language = DEFAULT_LANGUAGE
         return self
 
 

@@ -8,6 +8,7 @@ from typing import Callable
 
 from PIL import Image, ImageTk
 
+from src.i18n import t
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -168,10 +169,10 @@ class DropZone(ttk.Frame):
 
     def _open_picker(self) -> None:
         types = [
-            ("이미지 파일", "*.png *.jpg *.jpeg *.webp"),
-            ("모든 파일", "*.*"),
+            (t("file_types"), "*.png *.jpg *.jpeg *.webp"),
+            (t("all_files"), "*.*"),
         ]
-        chosen = filedialog.askopenfilenames(title="이미지 선택 (여러 장 가능)", filetypes=types)
+        chosen = filedialog.askopenfilenames(title=t("picker_title"), filetypes=types)
         if chosen:
             self.dispatch_paths(list(chosen))
 
@@ -185,12 +186,12 @@ class DropZone(ttk.Frame):
             images = collect_image_paths(paths)
         except Exception as e:
             logger.exception("collect_image_paths failed")
-            messagebox.showerror("파일 오류", f"파일을 처리할 수 없습니다.\n{e}")
+            messagebox.showerror(t("file_error_title"), t("file_error_msg", e=e))
             return
         if not images:
             messagebox.showerror(
-                "지원하지 않는 형식",
-                "PNG, JPG, JPEG, WebP 이미지(또는 이미지가 든 폴더)만 지원합니다.",
+                t("unsupported_title"),
+                t("unsupported_msg"),
             )
             return
         if len(images) == 1 or self._on_files is None:
@@ -239,9 +240,9 @@ class DropZone(ttk.Frame):
             fill="#7a7f88",
         )
         hint = (
-            "이미지를 여기에 끌어다 놓으세요."
+            t("drop_hint")
             if _DND_AVAILABLE
-            else "클릭하여 이미지를 선택하세요."
+            else t("click_hint")
         )
         c.create_text(
             cx,
@@ -254,14 +255,14 @@ class DropZone(ttk.Frame):
             c.create_text(
                 cx,
                 cy + 30,
-                text="또는 클릭하여 파일 선택.",
+                text=t("or_click"),
                 font=_pick_font(11),
                 fill="#6b7079",
             )
         c.create_text(
             cx,
             cy + 56,
-            text="PNG, JPG, JPEG, WebP  |  여러 장/폴더 일괄  |  Ctrl+V 붙여넣기",
+            text=t("formats_hint"),
             font=_pick_font(10),
             fill="#8a8f98",
         )
@@ -291,7 +292,7 @@ class DropZone(ttk.Frame):
         c.create_text(
             w // 2,
             h - pad - 6,
-            text="드래그. 영역 조정/추가  |  Delete. 삭제  |  빈 곳 더블클릭. 다른 이미지",
+            text=t("edit_hint"),
             font=_pick_font(9),
             fill="#5a5f68",
         )
@@ -473,7 +474,7 @@ class StatusBar(ttk.Frame):
         super().__init__(parent, **kw)
         self.configure(padding=(12, 8))
 
-        self._status_var = tk.StringVar(value="이미지를 불러올 준비가 되었습니다.")
+        self._status_var = tk.StringVar(value=t("status_ready"))
         self._count_var = tk.StringVar(value="")
 
         self._status_label = ttk.Label(self, textvariable=self._status_var, anchor="w")
@@ -512,4 +513,4 @@ class StatusBar(ttk.Frame):
         if n <= 0:
             self._count_var.set("")
         else:
-            self._count_var.set(f"객체 {n}개.")
+            self._count_var.set(t("object_count", n=n))

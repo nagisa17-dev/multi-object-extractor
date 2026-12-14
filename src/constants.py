@@ -1,6 +1,6 @@
 # 앱 전역에서 사용하는 상수 정의 모듈.
 APP_NAME = "Multi-Object Extractor"
-APP_VERSION = "3.6.0"
+APP_VERSION = "3.7.0"
 
 # canvas defaults (사용자 설정 가능)
 CANVAS_W_DEFAULT = 1000

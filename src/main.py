@@ -1,4 +1,5 @@
 # tkinter 메인 윈도우를 부팅하는 진입점.
+from src.i18n import set_language, t
 from src.utils.logger import get_logger, setup_logger
 
 
@@ -10,7 +11,7 @@ def _show_fatal_dialog(message: str) -> None:
 
         root = tkinter.Tk()
         root.withdraw()
-        messagebox.showerror("실행 오류", message)
+        messagebox.showerror(t("fatal_title"), message)
         root.destroy()
     except Exception:
         pass  # logger already captured the original failure; nothing more to do
@@ -20,6 +21,10 @@ def main() -> None:
     setup_logger()
     logger = get_logger(__name__)
 
+    from src.utils.settings import load_settings
+
+    set_language(load_settings().language)
+
     try:
         import sv_ttk
         from tkinterdnd2 import TkinterDnD
@@ -28,7 +33,7 @@ def main() -> None:
     except Exception:
         logger.exception("failed to import GUI dependencies")
         _show_fatal_dialog(
-            "필요한 구성 요소를 로드하지 못했습니다. 로그 파일을 확인해 주세요."
+            t("fatal_deps")
         )
         raise
 
@@ -40,5 +45,5 @@ def main() -> None:
         root.mainloop()
     except Exception:
         logger.exception("main loop crashed")
-        _show_fatal_dialog("예기치 않은 오류로 종료됩니다. 로그 파일을 확인해 주세요.")
+        _show_fatal_dialog(t("fatal_crash"))
         raise

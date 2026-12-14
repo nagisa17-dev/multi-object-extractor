@@ -6,6 +6,7 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
+from src.i18n import t
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -172,7 +173,7 @@ class ObjectGallery(ttk.Frame):
             return
         self._empty_label = ttk.Label(
             self._inner,
-            text="이미지를 불러오면 검출된 객체가 여기에 표시됩니다.",
+            text=t("gallery_empty"),
             foreground="#7a7f88",
             padding=24,
         )

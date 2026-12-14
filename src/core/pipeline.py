@@ -25,6 +25,7 @@ from src.constants import (
 from src.core.alpha_extractor import create_alpha
 from src.core.image_processor import fit_to_canvas, load_image, save_image
 from src.core.object_extractor import BoundingBox, extract_objects, image_to_bgr_array
+from src.i18n import t
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -77,11 +78,11 @@ def extract_and_compose(
         canvas_h = canvas_size
     cb = progress_cb or _noop_progress
 
-    cb("이미지를 읽는 중입니다.", 0.05)
+    cb(t("prog_reading"), 0.05)
     image = load_image(input_path)
     logger.info(f"loaded {input_path} mode={image.mode} size={image.size}")
 
-    cb("객체를 검출하는 중입니다.", 0.20)
+    cb(t("prog_detecting"), 0.20)
     detection = extract_objects(
         image,
         white_threshold=white_threshold,
@@ -96,7 +97,7 @@ def extract_and_compose(
     bboxes = detection.bboxes
     labels = detection.labels
     if not bboxes:
-        raise ValueError("검출된 객체가 없습니다. 흰 배경 이미지인지 확인하세요.")
+        raise ValueError(t("no_objects"))
 
     # L6: cache a BGR view of the image once for cropping (only if non-RGBA path used)
     bgr_array = None
@@ -110,7 +111,7 @@ def extract_and_compose(
     total = len(bboxes)
 
     for i, bbox in enumerate(bboxes):
-        cb(f"{i + 1}/{total} 객체 처리 중입니다.", 0.3 + 0.6 * (i / total))
+        cb(t("prog_object", i=i + 1, n=total), 0.3 + 0.6 * (i / total))
 
         # v3: per-object component mask -- bbox 가 겹쳐도 다른 객체 픽셀은 마스킹.
         cropped_labels = labels[bbox.y:bbox.y + bbox.h, bbox.x:bbox.x + bbox.w]
@@ -137,7 +138,7 @@ def extract_and_compose(
 
         warning = None
         if max(bbox.w, bbox.h) < SMALL_OBJECT_WARN_PX:
-            warning = f"원본 해상도({bbox.w}x{bbox.h})가 낮아 결과가 흐릴 수 있습니다."
+            warning = t("warn_small", w=bbox.w, h=bbox.h)
 
         results.append(
             ObjectResult(
@@ -151,7 +152,7 @@ def extract_and_compose(
             )
         )
 
-    cb("완료되었습니다.", 1.0)
+    cb(t("prog_done"), 1.0)
     return ExtractionResult(source_path=str(input_path), objects=results, source_image=image)
 
 
@@ -248,7 +249,7 @@ def process_batch(
     processed = 0
     n = len(paths)
     for i, path in enumerate(paths):
-        cb(f"{i + 1}/{n} 처리 중. {path.name}", i / max(1, n))
+        cb(t("prog_batch", i=i + 1, n=n, name=path.name), i / max(1, n))
         try:
             result = extract_and_compose(
                 str(path),
@@ -265,7 +266,7 @@ def process_batch(
         except Exception as e:
             logger.exception(f"batch item failed: {path}")
             failed.append((str(path), str(e)))
-    cb("완료되었습니다.", 1.0)
+    cb(t("prog_done"), 1.0)
     return BatchResult(saved=saved, failed=failed, processed=processed)
 
 
@@ -303,7 +304,7 @@ def compose_box(
     )
     warning = None
     if max(w, h) < SMALL_OBJECT_WARN_PX:
-        warning = f"원본 해상도({w}x{h})가 낮아 결과가 흐릴 수 있습니다."
+        warning = t("warn_small", w=w, h=h)
 
     bbox = BoundingBox(
         x=x, y=y, w=w, h=h, area=w * h, centroid=(x + w / 2, y + h / 2), label_id=0

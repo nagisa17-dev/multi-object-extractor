@@ -16,6 +16,7 @@ from src.constants import (
     SPLIT_KERNEL_MIN,
 )
 from src.gui.components import _pick_font
+from src.i18n import t
 from src.utils.logger import get_logger
 from src.utils.settings import UserSettings
 
@@ -58,7 +59,7 @@ class SettingsBar(ttk.Frame):
         col = 0
 
         # 출력 W x H
-        ttk.Label(self, text="출력", font=font_label).grid(row=0, column=col, padx=(0, 6))
+        ttk.Label(self, text=t("size"), font=font_label).grid(row=0, column=col, padx=(0, 6))
         col += 1
 
         self.w_var = tk.StringVar(value=str(1000))
@@ -87,7 +88,7 @@ class SettingsBar(ttk.Frame):
         col += 1
 
         # 비율
-        ttk.Label(self, text="비율", font=font_label).grid(row=0, column=col, padx=(0, 6))
+        ttk.Label(self, text=t("ratio"), font=font_label).grid(row=0, column=col, padx=(0, 6))
         col += 1
 
         self.ratio_var = tk.StringVar(value="80%")
@@ -102,7 +103,7 @@ class SettingsBar(ttk.Frame):
         col += 1
 
         # 객체 사이 구분
-        ttk.Label(self, text="구분", font=font_label).grid(row=0, column=col, padx=(0, 6))
+        ttk.Label(self, text=t("merge"), font=font_label).grid(row=0, column=col, padx=(0, 6))
         col += 1
 
         self.close_var = tk.StringVar(value="5")
@@ -118,7 +119,7 @@ class SettingsBar(ttk.Frame):
         col += 1
 
         # v3.5: 가는 연결부 분리 (0 = 끔)
-        ttk.Label(self, text="분리", font=font_label).grid(row=0, column=col, padx=(0, 6))
+        ttk.Label(self, text=t("split"), font=font_label).grid(row=0, column=col, padx=(0, 6))
         col += 1
 
         self.split_var = tk.StringVar(value="5")
@@ -134,7 +135,7 @@ class SettingsBar(ttk.Frame):
         col += 1
 
         # 적용
-        self.btn_apply = ttk.Button(self, text="적용", command=self._handle_apply)
+        self.btn_apply = ttk.Button(self, text=t("apply"), command=self._handle_apply)
         self.btn_apply.grid(row=0, column=col, padx=(0, 0))
 
     # ------------------------------------------------------------------ events
@@ -145,7 +146,7 @@ class SettingsBar(ttk.Frame):
         except ValueError as e:
             from tkinter import messagebox
 
-            messagebox.showerror("입력 오류", str(e))
+            messagebox.showerror(t("input_error"), str(e))
             return
         self._on_apply(settings)
 
@@ -153,17 +154,17 @@ class SettingsBar(ttk.Frame):
 
     def get_settings(self) -> UserSettings:
         """현재 UI 값으로 UserSettings 구성. 유효성 검사 포함."""
-        w = self._parse_dim(self.w_var.get(), "가로")
-        h = self._parse_dim(self.h_var.get(), "세로")
+        w = self._parse_dim(self.w_var.get(), t("width"))
+        h = self._parse_dim(self.h_var.get(), t("height"))
 
         ratio_text = self.ratio_var.get().strip().rstrip("%")
         try:
             fill = float(ratio_text) / 100.0
         except ValueError:
-            raise ValueError(f"채우기 비율 형식이 잘못되었습니다. {self.ratio_var.get()!r}")
+            raise ValueError(t("err_ratio", v=self.ratio_var.get()))
 
-        close_k = self._parse_int_range(self.close_var.get(), "구분", CLOSE_KERNEL_MIN, CLOSE_KERNEL_MAX)
-        split_k = self._parse_int_range(self.split_var.get(), "분리", SPLIT_KERNEL_MIN, SPLIT_KERNEL_MAX)
+        close_k = self._parse_int_range(self.close_var.get(), t("merge"), CLOSE_KERNEL_MIN, CLOSE_KERNEL_MAX)
+        split_k = self._parse_int_range(self.split_var.get(), t("split"), SPLIT_KERNEL_MIN, SPLIT_KERNEL_MAX)
 
         s = UserSettings(
             canvas_w=w,
@@ -203,22 +204,20 @@ class SettingsBar(ttk.Frame):
         try:
             v = int(text.strip())
         except ValueError:
-            raise ValueError(f"{label} 값은 {lo}~{hi} 사이 정수로 입력하세요. 입력값 {text!r}")
+            raise ValueError(t("err_int_range", label=label, lo=lo, hi=hi, text=text))
         if not lo <= v <= hi:
-            raise ValueError(f"{label} 값은 {lo}~{hi} 사이로 입력하세요. 입력값 {v}")
+            raise ValueError(t("err_range", label=label, lo=lo, hi=hi, v=v))
         return v
 
     @staticmethod
     def _parse_dim(text: str, label: str) -> int:
         text = text.strip()
         if not text:
-            raise ValueError(f"{label} 사이즈를 입력해 주세요.")
+            raise ValueError(t("err_dim_empty", label=label))
         try:
             v = int(text)
         except ValueError:
-            raise ValueError(f"{label} 사이즈는 정수여야 합니다. (입력값. {text})")
+            raise ValueError(t("err_dim_int", label=label, text=text))
         if v < CANVAS_SIZE_MIN or v > CANVAS_SIZE_MAX:
-            raise ValueError(
-                f"{label} 사이즈는 {CANVAS_SIZE_MIN}~{CANVAS_SIZE_MAX} 범위여야 합니다."
-            )
+            raise ValueError(t("err_dim_range", label=label, lo=CANVAS_SIZE_MIN, hi=CANVAS_SIZE_MAX))
         return v

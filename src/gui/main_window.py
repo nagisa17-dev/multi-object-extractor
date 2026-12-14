@@ -16,7 +16,8 @@ from PIL import ImageGrab
 from src.constants import APP_NAME, APP_VERSION
 from src.gui.components import DropZone, StatusBar, _pick_font
 from src.gui.object_gallery import ObjectGallery
-from src.gui.settings_bar import SettingsBar
+from src.gui.settings_bar import SettingsBar, _block_wheel
+from src.i18n import LANGUAGE_NAMES, LANGUAGES, set_language, t
 from src.utils.config import DEFAULT_OUTPUT_DIR, ensure_dir, get_resource_path
 from src.utils.logger import get_logger
 from src.utils.settings import UserSettings, load_settings, save_settings
@@ -42,6 +43,7 @@ class MainWindow:
 
         # v3: 사용자 설정 로드 (없으면 기본값).
         self._settings: UserSettings = load_settings()
+        set_language(self._settings.language)
         logger.info(
             f"loaded user settings canvas={self._settings.canvas_w}x{self._settings.canvas_h} "
             f"fill={self._settings.fill_ratio} close_k={self._settings.close_kernel} "
@@ -134,7 +136,7 @@ class MainWindow:
         title.grid(row=0, column=0, sticky="w")
         subtitle = ttk.Label(
             title_block,
-            text="흰 배경의 다중 객체 이미지를 자동으로 분리합니다.",
+            text=t("app_subtitle"),
             foreground="#5a5f68",
             font=_pick_font(11),
         )
@@ -146,6 +148,19 @@ class MainWindow:
             initial=self._settings,
         )
         self.settings_bar.grid(row=0, column=1, rowspan=2, sticky="e")
+
+        # v3.7: 화면 언어 전환 (한국어 / English)
+        self.lang_var = tk.StringVar(value=LANGUAGE_NAMES[self._settings.language])
+        self.lang_combo = ttk.Combobox(
+            header,
+            textvariable=self.lang_var,
+            values=[LANGUAGE_NAMES[c] for c in LANGUAGES],
+            state="readonly",
+            width=8,
+        )
+        self.lang_combo.grid(row=0, column=2, rowspan=2, sticky="e", padx=(16, 0))
+        self.lang_combo.bind("<<ComboboxSelected>>", self._on_language_selected)
+        _block_wheel(self.lang_combo)
 
         # ---------------- body (2 cols: drop/preview | gallery)
         body = ttk.Frame(root, padding=(20, 8, 20, 8))
@@ -161,7 +176,7 @@ class MainWindow:
         left.rowconfigure(1, weight=1)
 
         left_header = ttk.Label(
-            left, text="원본 이미지", font=_pick_font(12, "bold")
+            left, text=t("source_image"), font=_pick_font(12, "bold")
         )
         left_header.grid(row=0, column=0, sticky="w", pady=(0, 6))
 
@@ -180,7 +195,7 @@ class MainWindow:
         right.rowconfigure(1, weight=1)
 
         right_header = ttk.Label(
-            right, text="검출된 객체", font=_pick_font(12, "bold")
+            right, text=t("detected_objects"), font=_pick_font(12, "bold")
         )
         right_header.grid(row=0, column=0, sticky="w", pady=(0, 6))
 
@@ -193,18 +208,18 @@ class MainWindow:
         gctl.columnconfigure(2, weight=1)
 
         self.btn_select_all = ttk.Button(
-            gctl, text="전체 선택", command=self._on_select_all
+            gctl, text=t("select_all"), command=self._on_select_all
         )
         self.btn_select_all.grid(row=0, column=0, padx=(0, 6))
 
         self.btn_deselect_all = ttk.Button(
-            gctl, text="전체 해제", command=self._on_deselect_all
+            gctl, text=t("deselect_all"), command=self._on_deselect_all
         )
         self.btn_deselect_all.grid(row=0, column=1, padx=(0, 6))
 
         ttk.Label(gctl, text="").grid(row=0, column=2)  # spacer
 
-        ttk.Label(gctl, text="포맷").grid(row=0, column=3, padx=(0, 6))
+        ttk.Label(gctl, text=t("format")).grid(row=0, column=3, padx=(0, 6))
         self.format_var = tk.StringVar(value="PNG")
         self.format_combo = ttk.Combobox(
             gctl,
@@ -221,7 +236,7 @@ class MainWindow:
         actions.columnconfigure(1, weight=1)
 
         ttk.Label(
-            actions, text="저장 위치", font=_pick_font(10, "bold")
+            actions, text=t("save_to"), font=_pick_font(10, "bold")
         ).grid(row=0, column=0, padx=(0, 8))
 
         self.path_var = tk.StringVar(value=str(self._output_dir))
@@ -236,7 +251,7 @@ class MainWindow:
         self.subfolder_var = tk.BooleanVar(value=self._settings.use_subfolder)
         self.chk_subfolder = ttk.Checkbutton(
             actions,
-            text="원본이름 하위 폴더",
+            text=t("subfolder"),
             variable=self.subfolder_var,
             command=self._on_subfolder_toggled,
         )
@@ -244,21 +259,21 @@ class MainWindow:
 
         self.btn_pick_dir = ttk.Button(
             actions,
-            text="저장폴더 선택",
+            text=t("pick_dir"),
             command=self._on_pick_output_dir,
         )
         self.btn_pick_dir.grid(row=0, column=3, padx=(0, 8))
 
         self.btn_open_dir = ttk.Button(
             actions,
-            text="저장 위치 열기",
+            text=t("open_dir"),
             command=self._on_open_output_dir,
         )
         self.btn_open_dir.grid(row=0, column=4, padx=(0, 8))
 
         self.btn_run = ttk.Button(
             actions,
-            text="실행",
+            text=t("run"),
             style="BigAccent.TButton",
             command=self._on_run,
             width=14,
@@ -304,18 +319,20 @@ class MainWindow:
             self.format_combo.configure(state="disabled")
             if hasattr(self, "settings_bar"):
                 self.settings_bar.set_enabled(False)
+            self.lang_combo.configure(state="disabled")
         else:
             has_result = self.current_result is not None
             self._set_controls_enabled(has_result)
             self.format_combo.configure(state="readonly")
             if hasattr(self, "settings_bar"):
                 self.settings_bar.set_enabled(True)
+            self.lang_combo.configure(state="readonly")
 
     # ------------------------------------------------------------------ events
 
     def _on_file_selected(self, path: str, follow_source_dir: bool = True) -> None:
         if self._processing:
-            messagebox.showinfo("처리 중", "이전 작업을 처리하고 있습니다. 잠시만 기다려 주세요.")
+            messagebox.showinfo(t("busy_title"), t("busy_msg"))
             return
         logger.info(f"file selected: {path}")
         self._current_source_path = path
@@ -326,7 +343,7 @@ class MainWindow:
         self.current_result = None
         self.gallery.clear()
         self.drop_zone.show_idle()
-        self.status_bar.set("이미지를 분석하고 있습니다.", 0.0)
+        self.status_bar.set(t("status_analyzing"), 0.0)
         self.status_bar.set_object_count(0)
         self._set_processing_state(True)
         threading.Thread(
@@ -338,14 +355,13 @@ class MainWindow:
     def _on_files_selected(self, paths: list[Path]) -> None:
         """v3.4: 이미지 여러 장 / 폴더 입력. 검출된 객체 전부를 각 원본 폴더에 자동 저장."""
         if self._processing:
-            messagebox.showinfo("처리 중", "이전 작업을 처리하고 있습니다. 잠시만 기다려 주세요.")
+            messagebox.showinfo(t("busy_title"), t("busy_msg"))
             return
         fmt = self.format_var.get() or "PNG"
-        where = "각 원본 폴더의 '원본이름_objects' 하위 폴더" if self.subfolder_var.get() else "각 원본 폴더"
+        where = t("batch_where_sub") if self.subfolder_var.get() else t("batch_where")
         if not messagebox.askokcancel(
-            "일괄 처리",
-            f"이미지 {len(paths)}장을 처리합니다.\n"
-            f"검출된 주요 객체를 {fmt} 로 {where}에 저장합니다. 진행할까요?",
+            t("batch_title"),
+            t("batch_confirm", n=len(paths), fmt=fmt, where=where),
         ):
             return
         logger.info(f"batch selected: {len(paths)} files")
@@ -355,7 +371,7 @@ class MainWindow:
         self.gallery.clear()
         self.drop_zone.show_idle()
         self.status_bar.set_object_count(0)
-        self.status_bar.set(f"이미지 {len(paths)}장을 일괄 처리합니다.", 0.0)
+        self.status_bar.set(t("status_batch", n=len(paths)), 0.0)
         self._set_processing_state(True)
         threading.Thread(
             target=self._worker_batch,
@@ -391,14 +407,14 @@ class MainWindow:
     def _on_batch_done(self, result) -> None:
         self._set_processing_state(False)
         total = result.processed + len(result.failed)
-        msg = f"이미지 {result.processed}/{total}장 처리, 파일 {len(result.saved)}개를 저장했습니다."
+        msg = t("batch_result", ok=result.processed, total=total, saved=len(result.saved))
         self.status_bar.set(msg, None)
         if result.failed:
             lines = "\n".join(f"- {Path(p).name}: {e}" for p, e in result.failed[:10])
-            more = f"\n외 {len(result.failed) - 10}건" if len(result.failed) > 10 else ""
-            messagebox.showwarning("일괄 처리 완료 (일부 실패)", f"{msg}\n\n실패 목록\n{lines}{more}")
+            more = t("batch_more", n=len(result.failed) - 10) if len(result.failed) > 10 else ""
+            messagebox.showwarning(t("batch_partial_title"), f"{msg}\n\n{t('batch_failed_list')}\n{lines}{more}")
         else:
-            messagebox.showinfo("일괄 처리 완료", msg)
+            messagebox.showinfo(t("batch_done_title"), msg)
 
     def _on_paste(self, event) -> None:
         """v3.4: Ctrl+V. 클립보드에 이미지가 있으면 처리, 파일 목록이면 드롭과 동일하게 처리."""
@@ -411,13 +427,13 @@ class MainWindow:
             data = ImageGrab.grabclipboard()
         except Exception as e:
             logger.exception("grabclipboard failed")
-            messagebox.showerror("붙여넣기 실패", f"클립보드를 읽을 수 없습니다.\n{e}")
+            messagebox.showerror(t("paste_fail_title"), t("paste_read_fail", e=e))
             return
         if isinstance(data, list):
             self.drop_zone.dispatch_paths([str(x) for x in data])
             return
         if data is None:
-            self.status_bar.set("클립보드에 이미지가 없습니다.", None)
+            self.status_bar.set(t("paste_empty"), None)
             return
         img = data
         # 완전 불투명 알파는 버린다. 알파 마스크 경로(L11)로 가면 전체가 한 객체로 잡힘.
@@ -430,7 +446,7 @@ class MainWindow:
             img.save(tmp_path, format="PNG")
         except Exception as e:
             logger.exception("save clipboard image failed")
-            messagebox.showerror("붙여넣기 실패", f"클립보드 이미지를 저장할 수 없습니다.\n{e}")
+            messagebox.showerror(t("paste_fail_title"), t("paste_save_fail", e=e))
             return
         logger.info(f"clipboard image pasted -> {tmp_path}")
         self._on_file_selected(str(tmp_path), follow_source_dir=False)
@@ -517,8 +533,7 @@ class MainWindow:
         self.gallery.set_objects(objects)
         self.status_bar.set_object_count(len(objects))
         self.status_bar.set(
-            f"객체 {len(objects)}개를 검출했습니다 (기본 선택 {sum(o.auto_selected for o in objects)}개). "
-            "저장할 항목을 확인하세요.",
+            t("status_detected", n=len(objects), sel=sum(o.auto_selected for o in objects)),
             None,
         )
         self._set_controls_enabled(True)
@@ -539,7 +554,7 @@ class MainWindow:
             return
 
         logger.info(f"box {op} idx={idx} box={box}")
-        self.status_bar.set("영역을 다시 자르고 있습니다.", 0.5)
+        self.status_bar.set(t("status_recropping"), 0.5)
         self._set_processing_state(True)
         threading.Thread(
             target=self._worker_box,
@@ -580,8 +595,8 @@ class MainWindow:
     def _on_box_error(self, message: str) -> None:
         self._set_processing_state(False)
         self._sync_preview_boxes()
-        self.status_bar.set("영역을 자르지 못했습니다.", None)
-        messagebox.showerror("영역 처리 실패", f"영역을 다시 자르지 못했습니다. 영역을 다시 그려 보세요.\n{message}")
+        self.status_bar.set(t("status_recrop_fail"), None)
+        messagebox.showerror(t("recrop_fail_title"), t("recrop_fail_msg", e=message))
 
     def _sync_checks_into_objects(self) -> None:
         """갤러리를 다시 그려도 사용자의 체크 상태가 유지되도록 auto_selected 에 기록."""
@@ -606,20 +621,57 @@ class MainWindow:
         self._sync_preview_boxes(selected=selected)
         self.status_bar.set_object_count(len(objects))
         self.status_bar.set(
-            f"영역을 수정했습니다. 객체 {len(objects)}개 (선택 {sum(o.auto_selected for o in objects)}개).",
+            t("status_edited", n=len(objects), sel=sum(o.auto_selected for o in objects)),
             None,
         )
         self._set_controls_enabled(bool(objects))
 
     def _on_extraction_error(self, message: str) -> None:
         self._set_processing_state(False)
-        self.status_bar.set("처리에 실패했습니다.", None)
-        messagebox.showerror("처리 실패", message)
+        self.status_bar.set(t("status_failed"), None)
+        messagebox.showerror(t("fail_title"), message)
 
     def _on_save_error(self, message: str) -> None:
         self._set_processing_state(False)
-        self.status_bar.set("저장에 실패했습니다.", None)
-        messagebox.showerror("저장 실패", message)
+        self.status_bar.set(t("status_save_failed"), None)
+        messagebox.showerror(t("save_fail_title"), message)
+
+    # ------------------------------------------------------------------ v3.7 language
+
+    def _on_language_selected(self, _event=None) -> None:
+        """언어 콤보 선택 시 설정을 저장하고 화면을 새 언어로 다시 그린다."""
+        code = next((c for c, name in LANGUAGE_NAMES.items() if name == self.lang_var.get()), None)
+        if code is None or code == self._settings.language:
+            return
+        if self._processing:
+            self.lang_var.set(LANGUAGE_NAMES[self._settings.language])
+            return
+        self._settings.language = code
+        try:
+            save_settings(self._settings)
+        except Exception:
+            logger.exception("save_settings (language) failed (non-fatal)")
+        self.apply_language(code)
+
+    def apply_language(self, code: str) -> None:
+        """결과/체크/저장 위치/포맷을 유지한 채 UI 를 새 언어로 다시 만든다."""
+        set_language(code)
+        self._sync_checks_into_objects()
+        fmt = self.format_var.get() or "PNG"
+        for child in self.root.winfo_children():
+            child.destroy()
+        self._build_ui()
+        self.format_var.set(fmt)
+        result = self.current_result
+        if result is None:
+            return
+        for o in result.objects:
+            if o.warning:
+                o.warning = t("warn_small", w=o.bbox.w, h=o.bbox.h)
+        self.drop_zone.show_preview(result.source_image, [o.bbox for o in result.objects])
+        self.gallery.set_objects(result.objects)
+        self.status_bar.set_object_count(len(result.objects))
+        self._set_controls_enabled(True)
 
     def _on_select_all(self) -> None:
         self.gallery.select_all()
@@ -630,12 +682,13 @@ class MainWindow:
     def _on_settings_apply(self, settings: UserSettings) -> None:
         """설정 바 '적용' 클릭 시. 설정 저장 후 같은 이미지로 재검출."""
         if self._processing:
-            messagebox.showinfo("처리 중", "처리 중에는 설정을 변경할 수 없습니다.")
+            messagebox.showinfo(t("busy_title"), t("busy_settings"))
             return
 
         # last_output_dir 은 별도 흐름에서 관리. 적용 시점에 덮어쓰지 않도록 보존.
         settings.last_output_dir = self._settings.last_output_dir
         settings.use_subfolder = self._settings.use_subfolder
+        settings.language = self._settings.language
         self._settings = settings
         try:
             save_settings(settings)
@@ -644,7 +697,7 @@ class MainWindow:
 
         # 소스 이미지가 없으면 적용만 하고 다음 드롭부터 반영.
         if not self._current_source_path:
-            self.status_bar.set("설정이 저장되었습니다. 다음 이미지부터 적용됩니다.", None)
+            self.status_bar.set(t("settings_saved"), None)
             return
 
         # 같은 이미지로 재검출.
@@ -656,7 +709,7 @@ class MainWindow:
         self.current_result = None
         self.gallery.clear()
         self.drop_zone.show_idle()
-        self.status_bar.set("새 설정으로 다시 분석합니다.", 0.0)
+        self.status_bar.set(t("status_reanalyzing"), 0.0)
         self.status_bar.set_object_count(0)
         self._set_processing_state(True)
         threading.Thread(
@@ -669,7 +722,7 @@ class MainWindow:
         """Open a folder picker and remember the selection. No save side-effect."""
         initial = self._output_dir if self._output_dir.exists() else DEFAULT_OUTPUT_DIR
         chosen = filedialog.askdirectory(
-            title="저장 위치 선택",
+            title=t("pick_dir_title"),
             initialdir=str(initial),
             mustexist=False,
         )
@@ -680,7 +733,7 @@ class MainWindow:
             ensure_dir(out_dir)
         except Exception as e:
             logger.exception("pick_output_dir mkdir failed")
-            messagebox.showerror("저장 위치 오류", f"폴더를 만들 수 없습니다.\n{e}")
+            messagebox.showerror(t("dir_error_title"), t("dir_error_msg", e=e))
             return
         self._set_output_dir(out_dir)
         logger.info(f"output dir set to {out_dir}")
@@ -708,7 +761,7 @@ class MainWindow:
         selected = self.gallery.get_selected_indices()
         if not selected:
             messagebox.showinfo(
-                "선택된 항목 없음", "저장할 객체가 선택되지 않았습니다."
+                t("none_selected_title"), t("none_selected_msg")
             )
             return
 
@@ -721,14 +774,14 @@ class MainWindow:
             )
         except Exception as e:
             logger.exception("output dir mkdir failed at run")
-            messagebox.showerror("저장 위치 오류", f"폴더를 만들 수 없습니다.\n{e}")
+            messagebox.showerror(t("dir_error_title"), t("dir_error_msg", e=e))
             return
 
         # 폴더가 ensure_dir 로 새로 만들어졌을 수 있으니 영속화 갱신. 하위 폴더가 아닌 기준 폴더를 기억.
         self._set_output_dir(base_dir)
         fmt = self.format_var.get() or "PNG"
 
-        self.status_bar.set("파일을 저장하고 있습니다.", 0.0)
+        self.status_bar.set(t("status_saving"), 0.0)
         self._set_processing_state(True)
         threading.Thread(
             target=self._worker_save,
@@ -761,12 +814,12 @@ class MainWindow:
                 subprocess.Popen(["xdg-open", str(target)])
         except Exception as e:
             logger.exception("open_output_dir failed")
-            messagebox.showerror("폴더 열기 실패", str(e))
+            messagebox.showerror(t("open_dir_fail"), str(e))
 
     def _handle_saved(self, saved_paths, out_dir: Path) -> None:
         self._set_processing_state(False)
-        self.status_bar.set(f"{len(saved_paths)}개 파일이 저장되었습니다.", None)
+        self.status_bar.set(t("status_saved", n=len(saved_paths)), None)
         messagebox.showinfo(
-            "저장 완료",
-            f"{len(saved_paths)}개 파일이 저장되었습니다.\n저장 위치\n{out_dir}",
+            t("saved_title"),
+            t("saved_msg", n=len(saved_paths), dir=out_dir),
         )

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from src.constants import (
+    BG_COLOR,
     CANVAS_H_DEFAULT,
     CANVAS_SIZE_MAX,
     CANVAS_SIZE_MIN,
@@ -23,6 +24,7 @@ from src.constants import (
     USE_SUBFOLDER_DEFAULT,
 )
 from src.i18n import DEFAULT_LANGUAGE, LANGUAGES
+from src.utils.color import parse_hex, to_hex
 from src.utils.config import SETTINGS_PATH
 from src.utils.logger import get_logger
 
@@ -45,6 +47,9 @@ class UserSettings:
     last_output_dir: str = ""  # 빈 문자열 = 미설정 → DEFAULT_OUTPUT_DIR 사용
     use_subfolder: bool = USE_SUBFOLDER_DEFAULT  # v3.4: 원본이름 하위 폴더에 저장
     language: str = DEFAULT_LANGUAGE  # v3.7: 화면 언어 (ko / en)
+    source_bg: str = to_hex(BG_COLOR)  # v3.8: 원본에서 배경으로 볼 색 (#RRGGBB)
+    output_bg: str = to_hex(BG_COLOR)  # v3.8: 결과 이미지 배경색 (#RRGGBB)
+    keep_background: bool = False  # v3.9: 배경 교체 끄기 (원본 배경/그림자 유지)
 
     def clamp(self) -> "UserSettings":
         """범위를 벗어난 값을 안전한 범위로 보정."""
@@ -72,7 +77,20 @@ class UserSettings:
             self.use_subfolder = USE_SUBFOLDER_DEFAULT
         if self.language not in LANGUAGES:
             self.language = DEFAULT_LANGUAGE
+        self.source_bg = _normalize_color(self.source_bg)
+        self.output_bg = _normalize_color(self.output_bg)
+        if not isinstance(self.keep_background, bool):
+            self.keep_background = False
         return self
+
+
+def _normalize_color(value: Any) -> str:
+    """색상 코드를 #RRGGBB 로 통일. 잘못된 값은 흰색."""
+    try:
+        return to_hex(parse_hex(str(value)))
+    except ValueError:
+        logger.warning(f"invalid color in settings {value!r}; using default")
+        return to_hex(BG_COLOR)
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> UserSettings:

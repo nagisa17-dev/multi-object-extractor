@@ -18,6 +18,7 @@ from src.gui.components import DropZone, StatusBar, _pick_font
 from src.gui.object_gallery import ObjectGallery
 from src.gui.settings_bar import SettingsBar, _block_wheel
 from src.i18n import LANGUAGE_NAMES, LANGUAGES, set_language, t
+from src.utils.color import parse_hex, to_hex
 from src.utils.config import DEFAULT_OUTPUT_DIR, ensure_dir, get_resource_path
 from src.utils.logger import get_logger
 from src.utils.settings import UserSettings, load_settings, save_settings
@@ -145,6 +146,7 @@ class MainWindow:
         self.settings_bar = SettingsBar(
             header,
             on_apply=self._on_settings_apply,
+            on_pick=self._on_pick_color,
             initial=self._settings,
         )
         self.settings_bar.grid(row=0, column=1, rowspan=2, sticky="e")
@@ -395,6 +397,9 @@ class MainWindow:
                 fill_ratio=settings.fill_ratio,
                 close_kernel=settings.close_kernel,
                 split_kernel=settings.split_kernel,
+                source_bg=parse_hex(settings.source_bg),
+                output_bg=parse_hex(settings.output_bg),
+                keep_background=settings.keep_background,
                 format=fmt,
                 use_subfolder=use_subfolder,
                 progress_cb=cb,
@@ -467,11 +472,26 @@ class MainWindow:
                 fill_ratio=settings.fill_ratio,
                 close_kernel=settings.close_kernel,
                 split_kernel=settings.split_kernel,
+                source_bg=parse_hex(settings.source_bg),
+                output_bg=parse_hex(settings.output_bg),
+                keep_background=settings.keep_background,
             )
             self.queue.put(("done", result))
         except Exception as e:
             logger.exception("worker_process failed")
-            self.queue.put(("extract_error", str(e)))
+            self.queue.put(("extract_error", str(e), self._load_for_preview(path)))
+
+    @staticmethod
+    def _load_for_preview(path: str):
+        """v3.8: 검출에 실패해도 스포이드로 배경색을 찍을 수 있게 원본만 담은 결과. 못 읽으면 None."""
+        from src.core.image_processor import load_image
+        from src.core.pipeline import ExtractionResult
+
+        try:
+            return ExtractionResult(source_path=path, objects=[], source_image=load_image(path))
+        except Exception:
+            logger.warning(f"preview load failed: {path}", exc_info=True)
+            return None
 
     def _poll_queue(self) -> None:
         # If the window is destroyed mid-processing, stop polling. Worker threads
@@ -505,8 +525,8 @@ class MainWindow:
                     _, saved_paths, out_dir = item
                     self._handle_saved(saved_paths, out_dir)
                 elif kind == "extract_error":
-                    _, msg = item
-                    self._on_extraction_error(msg)
+                    _, msg, source_only = item
+                    self._on_extraction_error(msg, source_only)
                 elif kind == "save_error":
                     _, msg = item
                     self._on_save_error(msg)
@@ -536,11 +556,11 @@ class MainWindow:
             t("status_detected", n=len(objects), sel=sum(o.auto_selected for o in objects)),
             None,
         )
-        self._set_controls_enabled(True)
+        self._set_controls_enabled(bool(objects))
 
     # ------------------------------------------------------------------ v3.6 box edit
 
-    def _on_box_edit(self, op: str, idx: int | None, box) -> None:
+    def _on_box_edit(self, op: str, idx: int | list[int] | None, box) -> None:
         """미리보기에서 영역을 조정(change) / 추가(add) / 삭제(delete) 했을 때."""
         result = self.current_result
         if result is None or self._processing:
@@ -548,8 +568,9 @@ class MainWindow:
             return
         if op == "delete":
             self._sync_checks_into_objects()
-            removed = result.objects.pop(idx)
-            logger.info(f"box deleted idx={idx} bbox={removed.bbox.x},{removed.bbox.y}")
+            for i in sorted(idx, reverse=True):
+                removed = result.objects.pop(i)
+                logger.info(f"box deleted idx={i} bbox={removed.bbox.x},{removed.bbox.y}")
             self._refresh_after_box_edit(selected=None)
             return
 
@@ -572,6 +593,9 @@ class MainWindow:
                 canvas_w=settings.canvas_w,
                 canvas_h=settings.canvas_h,
                 fill_ratio=settings.fill_ratio,
+                source_bg=parse_hex(settings.source_bg),
+                output_bg=parse_hex(settings.output_bg),
+                keep_background=settings.keep_background,
             )
             self.queue.put(("box_done", op, idx, obj))
         except Exception as e:
@@ -626,8 +650,12 @@ class MainWindow:
         )
         self._set_controls_enabled(bool(objects))
 
-    def _on_extraction_error(self, message: str) -> None:
+    def _on_extraction_error(self, message: str, source_only=None) -> None:
         self._set_processing_state(False)
+        if source_only is not None:
+            self.current_result = source_only
+            self.drop_zone.show_preview(source_only.source_image, [])
+            self.gallery.set_objects([])
         self.status_bar.set(t("status_failed"), None)
         messagebox.showerror(t("fail_title"), message)
 
@@ -671,7 +699,26 @@ class MainWindow:
         self.drop_zone.show_preview(result.source_image, [o.bbox for o in result.objects])
         self.gallery.set_objects(result.objects)
         self.status_bar.set_object_count(len(result.objects))
-        self._set_controls_enabled(True)
+        self._set_controls_enabled(bool(result.objects))
+
+    # ------------------------------------------------------------------ v3.8 eyedropper
+
+    def _on_pick_color(self, key: str) -> None:
+        """설정 바의 스포이드 클릭. 미리보기에서 찍은 색을 key 입력칸에 넣는다 (반영은 '적용')."""
+
+        def on_color(color: tuple[int, int, int] | None) -> None:
+            if color is None:
+                self.status_bar.set(t("status_pick_cancelled"), None)
+                return
+            code = to_hex(color)
+            logger.info(f"color picked {key}={code}")
+            self.settings_bar.set_color(key, code)
+            self.status_bar.set(t("status_picked", label=t(key), color=code), None)
+
+        if self.drop_zone.start_pick(on_color):
+            self.status_bar.set(t("status_picking", label=t(key)), None)
+        else:
+            self.status_bar.set(t("pick_no_image"), None)
 
     def _on_select_all(self) -> None:
         self.gallery.select_all()
@@ -704,7 +751,9 @@ class MainWindow:
         logger.info(
             f"re-running extraction with new settings "
             f"canvas={settings.canvas_w}x{settings.canvas_h} "
-            f"fill={settings.fill_ratio} close_k={settings.close_kernel} split_k={settings.split_kernel}"
+            f"fill={settings.fill_ratio} close_k={settings.close_kernel} split_k={settings.split_kernel} "
+            f"source_bg={settings.source_bg} output_bg={settings.output_bg} "
+            f"keep_bg={settings.keep_background}"
         )
         self.current_result = None
         self.gallery.clear()

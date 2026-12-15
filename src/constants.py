@@ -1,6 +1,6 @@
 # 앱 전역에서 사용하는 상수 정의 모듈.
 APP_NAME = "Multi-Object Extractor"
-APP_VERSION = "3.7.0"
+APP_VERSION = "3.11.1"
 
 # canvas defaults (사용자 설정 가능)
 CANVAS_W_DEFAULT = 1000
@@ -43,7 +43,7 @@ SPLIT_KERNEL_MIN = 0
 SPLIT_KERNEL_MAX = 40   # v3.6: 15 -> 40
 
 # v3.5: 가장 큰 객체 대비 면적이 이 비율 미만이면 기본 선택 해제 (로고/문구 등).
-AUTO_SELECT_MIN_REL_AREA = 0.25
+AUTO_SELECT_MIN_REL_AREA = 0.30
 
 # alpha
 ALPHA_SOFT_LOW = 230   # gray <= this -> fully opaque

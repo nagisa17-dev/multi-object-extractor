@@ -21,6 +21,7 @@ _HANDLE_PX = 6          # 변/모서리 잡기 허용 거리 (화면 px)
 _MIN_NEW_BOX_PX = 8     # 이보다 작게 그린 새 영역은 무시 (화면 px, 클릭 오인 방지)
 _BOX_COLOR = "#dc1e1e"
 _BOX_SEL_COLOR = "#1e6fff"
+_DELETE_COLOR = "#e07000"
 _CURSORS = {
     "move": "fleur",
     "n": "sb_v_double_arrow",
@@ -63,7 +64,9 @@ class DropZone(ttk.Frame):
     """File drop and file-picker dual mode. Also renders source preview with bbox overlay.
 
     v3.6: 미리보기에서 영역을 마우스로 편집. 변경은 on_box_edit(op, idx, box) 로 알린다.
-      op = "change" (idx, box) / "add" (None, box) / "delete" (idx, None). box = (x, y, w, h) 원본 좌표.
+      op = "change" (idx, box) / "add" (None, box) / "delete" ([idx, ...], None).
+      v3.11: 우클릭 드래그는 닿은 영역을 한꺼번에 delete 한다.
+      box = (x, y, w, h) 원본 좌표.
     """
 
     def __init__(
@@ -71,7 +74,7 @@ class DropZone(ttk.Frame):
         parent,
         on_file: Callable[[str], None],
         on_files: Callable[[list[Path]], None] | None = None,
-        on_box_edit: Callable[[str, int | None, tuple[int, int, int, int] | None], None] | None = None,
+        on_box_edit: Callable[[str, int | list[int] | None, tuple[int, int, int, int] | None], None] | None = None,
         **kw,
     ) -> None:
         super().__init__(parent, **kw)
@@ -85,6 +88,7 @@ class DropZone(ttk.Frame):
         self._sel: int | None = None
         self._drag: dict | None = None
         self._editable = True
+        self._on_color: Callable[[tuple[int, int, int] | None], None] | None = None  # v3.8: 스포이드 대기 중
         self._scale = 1.0
         self._ox = 0
         self._oy = 0
@@ -108,9 +112,13 @@ class DropZone(ttk.Frame):
         self._canvas.bind("<B1-Motion>", self._on_motion)
         self._canvas.bind("<ButtonRelease-1>", self._on_release)
         self._canvas.bind("<Double-Button-1>", self._on_double)
+        self._canvas.bind("<Button-3>", self._on_delete_press)
+        self._canvas.bind("<B3-Motion>", self._on_motion)
+        self._canvas.bind("<ButtonRelease-3>", self._on_release)
         self._canvas.bind("<Motion>", self._on_hover)
         self._canvas.bind("<Delete>", self._on_delete_key)
         self._canvas.bind("<BackSpace>", self._on_delete_key)
+        self._canvas.bind("<Escape>", lambda _e: self._finish_pick(None))
         self._canvas.bind("<Configure>", self._on_resize)
 
         if _DND_AVAILABLE:
@@ -127,6 +135,7 @@ class DropZone(ttk.Frame):
     def show_idle(self) -> None:
         """Render the empty drop hint state."""
         self._mode = "idle"
+        self._on_color = None
         self._source_image = None
         self._boxes = []
         self._sel = None
@@ -139,6 +148,7 @@ class DropZone(ttk.Frame):
     def show_preview(self, source_image: Image.Image, bboxes) -> None:
         """Render the source image with bbox overlay (editable)."""
         self._mode = "preview"
+        self._on_color = None
         self._source_image = source_image
         self._boxes = [[b.x, b.y, b.w, b.h] for b in (bboxes or [])]
         self._sel = None
@@ -157,6 +167,39 @@ class DropZone(ttk.Frame):
         self._editable = editable
         if not editable:
             self._drag = None
+
+    # ------------------------------------------------------------------ v3.8 eyedropper
+
+    def start_pick(self, on_color: Callable[[tuple[int, int, int] | None], None]) -> bool:
+        """다음 클릭 한 번을 색 선택으로 쓴다. 취소(Esc)면 None 을 넘긴다. 이미지가 없으면 False."""
+        if self._mode != "preview" or not self._editable:
+            return False
+        self._on_color = on_color
+        self._drag = None
+        self._canvas.configure(cursor="tcross")
+        self._canvas.focus_set()
+        self._redraw()
+        return True
+
+    def _finish_pick(self, color: tuple[int, int, int] | None) -> None:
+        on_color, self._on_color = self._on_color, None
+        if on_color is None:
+            return
+        self._canvas.configure(cursor="crosshair")
+        self._redraw()
+        on_color(color)
+
+    def _color_at(self, sx: float, sy: float) -> tuple[int, int, int] | None:
+        """화면 좌표의 원본 색. JPG 잡티를 피하려고 3x3 중앙값을 쓴다. 이미지 밖이면 None."""
+        img = self._source_image
+        ix = int((sx - self._ox) // self._scale)
+        iy = int((sy - self._oy) // self._scale)
+        if not (0 <= ix < img.width and 0 <= iy < img.height):
+            return None
+        area = img.crop(
+            (max(0, ix - 1), max(0, iy - 1), min(img.width, ix + 2), min(img.height, iy + 2))
+        ).convert("RGB")
+        return tuple(sorted(ch.tobytes())[area.width * area.height // 2] for ch in area.split())
 
     # ------------------------------------------------------------------ events
 
@@ -272,7 +315,7 @@ class DropZone(ttk.Frame):
             return
         img = self._source_image
         pad = 12
-        bottom = 26  # 안내 문구 자리
+        bottom = 40  # 안내 문구 두 줄 자리
         avail_w = max(1, w - pad * 2)
         avail_h = max(1, h - pad * 2 - bottom)
         scale = min(avail_w / img.width, avail_h / img.height, 1.0)
@@ -291,10 +334,11 @@ class DropZone(ttk.Frame):
         c.create_image(self._ox, self._oy, image=self._preview_photo, anchor="nw")
         c.create_text(
             w // 2,
-            h - pad - 6,
-            text=t("edit_hint"),
-            font=_pick_font(9),
-            fill="#5a5f68",
+            h - pad - 8,
+            justify="center",
+            text=t("pick_hint") if self._on_color else t("edit_hint"),
+            font=_pick_font(9, "bold" if self._on_color else "normal"),
+            fill=_BOX_SEL_COLOR if self._on_color else "#5a5f68",
         )
         self._draw_boxes()
 
@@ -305,18 +349,20 @@ class DropZone(ttk.Frame):
             return
         drag_idx = self._drag["idx"] if self._drag else None
         drag_box = self._drag.get("box") if self._drag else None
+        doomed = self._touched(drag_box) if drag_box is not None and self._drag["part"] == "delete" else []
         for i, b in enumerate(self._boxes):
             if i == drag_idx and drag_box is not None:
                 b = drag_box
-            self._draw_one(i, b, selected=(i == self._sel))
-        if self._drag and self._drag["part"] == "new" and drag_box is not None:
+            self._draw_one(i, b, selected=(i == self._sel), doomed=i in doomed)
+        if self._drag and self._drag["part"] in ("new", "delete") and drag_box is not None:
             x1, y1, x2, y2 = self._to_screen(drag_box)
-            c.create_rectangle(x1, y1, x2, y2, outline=_BOX_SEL_COLOR, width=2, dash=(6, 4), tags="box")
+            color = _DELETE_COLOR if self._drag["part"] == "delete" else _BOX_SEL_COLOR
+            c.create_rectangle(x1, y1, x2, y2, outline=color, width=2, dash=(6, 4), tags="box")
 
-    def _draw_one(self, i: int, b, selected: bool) -> None:
+    def _draw_one(self, i: int, b, selected: bool, doomed: bool = False) -> None:
         c = self._canvas
         x1, y1, x2, y2 = self._to_screen(b)
-        color = _BOX_SEL_COLOR if selected else _BOX_COLOR
+        color = _DELETE_COLOR if doomed else _BOX_SEL_COLOR if selected else _BOX_COLOR
         c.create_rectangle(x1, y1, x2, y2, outline=color, width=3 if selected else 2, tags="box")
         tag = c.create_text(x1 + 4, y1 + 2, text=str(i + 1), anchor="nw",
                             font=_pick_font(9, "bold"), fill="white", tags="box")
@@ -372,6 +418,11 @@ class DropZone(ttk.Frame):
             return
         if not self._editable or self._source_image is None:
             return
+        if self._on_color is not None:
+            color = self._color_at(event.x, event.y)
+            if color is not None:  # 이미지 밖 클릭은 무시하고 계속 대기
+                self._finish_pick(color)
+            return
         self._canvas.focus_set()
         idx, part = self._hit_test(event.x, event.y)
         start = self._to_image(event.x, event.y)
@@ -383,6 +434,15 @@ class DropZone(ttk.Frame):
             self._drag = {"idx": None, "part": "new", "start": start, "orig": None, "box": None}
         self._draw_boxes()
 
+    def _on_delete_press(self, event) -> None:
+        """v3.11: 우클릭 드래그로 닿은 선택 영역을 삭제한다. 놓기 전까지 대상은 주황색으로 보인다."""
+        if self._mode != "preview" or not self._editable or self._on_color is not None or self._drag is not None:
+            return
+        self._canvas.focus_set()
+        self._drag = {
+            "idx": None, "part": "delete", "start": self._to_image(event.x, event.y), "orig": None, "box": None
+        }
+
     def _on_motion(self, event) -> None:
         d = self._drag
         if d is None:
@@ -390,7 +450,7 @@ class DropZone(ttk.Frame):
         img = self._source_image
         ix, iy = self._to_image(event.x, event.y)
         sx0, sy0 = d["start"]
-        if d["part"] == "new":
+        if d["part"] in ("new", "delete"):
             x1, x2 = sorted((sx0, ix))
             y1, y2 = sorted((sy0, iy))
             d["box"] = [x1, y1, x2 - x1, y2 - y1]
@@ -422,6 +482,14 @@ class DropZone(ttk.Frame):
             self._draw_boxes()
             return
         box = tuple(int(v) for v in d["box"])
+        if d["part"] == "delete":
+            # 클릭만 했거나 손이 살짝 떨린 것은 무시한다.
+            touched = self._touched(box) if max(box[2], box[3]) * self._scale >= _MIN_NEW_BOX_PX else []
+            self._draw_boxes()
+            if touched:
+                self._sel = None
+                self._emit("delete", touched, None)
+            return
         if d["part"] == "new":
             if box[2] * self._scale < _MIN_NEW_BOX_PX or box[3] * self._scale < _MIN_NEW_BOX_PX:
                 self._draw_boxes()
@@ -438,15 +506,23 @@ class DropZone(ttk.Frame):
         self._draw_boxes()
         self._emit("change", d["idx"], box)
 
+    def _touched(self, box) -> list[int]:
+        """box 에 조금이라도 닿은 영역 index 목록."""
+        x, y, w, h = box
+        return [
+            i for i, (bx, by, bw, bh) in enumerate(self._boxes)
+            if x <= bx + bw and bx <= x + w and y <= by + bh and by <= y + h
+        ]
+
     def _on_double(self, event) -> None:
-        if self._mode != "preview" or not self._editable:
+        if self._mode != "preview" or not self._editable or self._on_color is not None:
             return
         idx, _ = self._hit_test(event.x, event.y)
         if idx is None:
             self._open_picker()
 
     def _on_hover(self, event) -> None:
-        if self._mode != "preview" or self._drag is not None:
+        if self._mode != "preview" or self._drag is not None or self._on_color is not None:
             return
         _, part = self._hit_test(event.x, event.y)
         self._canvas.configure(cursor=_CURSORS.get(part, "crosshair"))
@@ -456,9 +532,9 @@ class DropZone(ttk.Frame):
             return
         idx = self._sel
         self._sel = None
-        self._emit("delete", idx, None)
+        self._emit("delete", [idx], None)
 
-    def _emit(self, op: str, idx: int | None, box) -> None:
+    def _emit(self, op: str, idx: int | list[int] | None, box) -> None:
         if self._on_box_edit is None:
             return
         try:

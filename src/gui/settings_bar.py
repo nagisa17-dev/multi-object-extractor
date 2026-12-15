@@ -17,6 +17,7 @@ from src.constants import (
 )
 from src.gui.components import _pick_font
 from src.i18n import t
+from src.utils.color import parse_hex, to_hex
 from src.utils.logger import get_logger
 from src.utils.settings import UserSettings
 
@@ -38,11 +39,13 @@ class SettingsBar(ttk.Frame):
         parent,
         *,
         on_apply: Callable[[UserSettings], None],
+        on_pick: Callable[[str], None],
         initial: UserSettings | None = None,
         **kw,
     ) -> None:
         super().__init__(parent, **kw)
         self._on_apply = on_apply
+        self._on_pick = on_pick  # v3.8: 스포이드 클릭. 인자는 'source_bg' / 'output_bg'
         self._build()
         if initial is not None:
             self.set_settings(initial)
@@ -138,9 +141,54 @@ class SettingsBar(ttk.Frame):
         self.btn_apply = ttk.Button(self, text=t("apply"), command=self._handle_apply)
         self.btn_apply.grid(row=0, column=col, padx=(0, 0))
 
+        # v3.8: 둘째 줄 - 원본 배경색 / 결과 배경색 (색 견본 + 코드 입력 + 스포이드)
+        colors = ttk.Frame(self)
+        colors.grid(row=1, column=0, columnspan=col + 1, sticky="e", pady=(8, 0))
+        self.color_vars: dict[str, tk.StringVar] = {}
+        self._swatches: dict[str, tk.Label] = {}
+        self._color_widgets: dict[str, list[ttk.Widget]] = {}
+        for i, key in enumerate(("source_bg", "output_bg")):
+            var = tk.StringVar(value="#FFFFFF")
+            ttk.Label(colors, text=t(key), font=font_label).grid(
+                row=0, column=i * 4, padx=(0 if i == 0 else 20, 6)
+            )
+            swatch = tk.Label(colors, width=3, background="#FFFFFF", relief="solid", borderwidth=1)
+            swatch.grid(row=0, column=i * 4 + 1, padx=(0, 4))
+            entry = ttk.Entry(colors, textvariable=var, width=9)
+            entry.grid(row=0, column=i * 4 + 2, padx=(0, 4))
+            entry.bind("<Return>", lambda _e: self._handle_apply())
+            btn = ttk.Button(colors, text=t("eyedropper"), command=lambda k=key: self._on_pick(k))
+            btn.grid(row=0, column=i * 4 + 3)
+            self.color_vars[key] = var
+            self._swatches[key] = swatch
+            self._color_widgets[key] = [entry, btn]
+            var.trace_add("write", lambda *_a, k=key: self._update_swatch(k))
+
+        # v3.9: 켜면 원본 배경을 그대로 두므로 결과 배경 입력은 잠근다.
+        self.keep_bg_var = tk.BooleanVar(value=False)
+        self.chk_keep_bg = ttk.Checkbutton(
+            colors, text=t("keep_background"), variable=self.keep_bg_var, command=self._sync_output_bg_state
+        )
+        self.chk_keep_bg.grid(row=0, column=8, padx=(12, 0))
+
+    def _sync_output_bg_state(self, enabled: bool = True) -> None:
+        state = "normal" if enabled and not self.keep_bg_var.get() else "disabled"
+        for w in self._color_widgets["output_bg"]:
+            w.configure(state=state)
+
+    def _update_swatch(self, key: str) -> None:
+        """입력 중인 코드가 올바를 때만 견본 색을 바꾼다."""
+        try:
+            color = to_hex(parse_hex(self.color_vars[key].get()))
+        except ValueError:
+            return
+        self._swatches[key].configure(background=color)
+
     # ------------------------------------------------------------------ events
 
     def _handle_apply(self) -> None:
+        if str(self.btn_apply.cget("state")) == "disabled":  # 처리 중 Enter
+            return
         try:
             settings = self.get_settings()
         except ValueError as e:
@@ -172,6 +220,9 @@ class SettingsBar(ttk.Frame):
             fill_ratio=fill,
             close_kernel=close_k,
             split_kernel=split_k,
+            source_bg=self._parse_color("source_bg"),
+            output_bg=self._parse_color("output_bg"),
+            keep_background=self.keep_bg_var.get(),
         ).clamp()
         return s
 
@@ -184,6 +235,13 @@ class SettingsBar(ttk.Frame):
         self.ratio_var.set(f"{pct}%")
         self.close_var.set(str(s.close_kernel))
         self.split_var.set(str(s.split_kernel))
+        self.set_color("source_bg", s.source_bg)
+        self.set_color("output_bg", s.output_bg)
+        self.keep_bg_var.set(s.keep_background)
+        self._sync_output_bg_state()
+
+    def set_color(self, key: str, color: str) -> None:
+        self.color_vars[key].set(color)
 
     def set_enabled(self, enabled: bool) -> None:
         """처리 중에는 변경 차단."""
@@ -195,8 +253,19 @@ class SettingsBar(ttk.Frame):
         self.close_combo.configure(state=state_norm)
         self.split_combo.configure(state=state_norm)
         self.btn_apply.configure(state=state_norm)
+        for w in self._color_widgets["source_bg"]:
+            w.configure(state=state_norm)
+        self.chk_keep_bg.configure(state=state_norm)
+        self._sync_output_bg_state(enabled)
 
     # ------------------------------------------------------------------ helpers
+
+    def _parse_color(self, key: str) -> str:
+        text = self.color_vars[key].get()
+        try:
+            return to_hex(parse_hex(text))
+        except ValueError:
+            raise ValueError(t("err_color", label=t(key), text=text))
 
     @staticmethod
     def _parse_int_range(text: str, label: str, lo: int, hi: int) -> int:

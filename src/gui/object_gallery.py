@@ -15,7 +15,7 @@ logger = get_logger(__name__)
 _THUMB_SIZE = 180
 _CELL_PAD = 10
 _DEFAULT_COLS = 3
-_GALLERY_BG = "#d9d9d9"
+_GALLERY_BG = "#fafafa"  # sv_ttk light 창 배경과 같은 색
 
 
 class ObjectGallery(ttk.Frame):
@@ -207,7 +207,12 @@ class ObjectGallery(ttk.Frame):
     # ------------------------------------------------------------------ events
 
     def _on_inner_configure(self, _event) -> None:
-        self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+        self._update_scrollregion()
+
+    def _update_scrollregion(self) -> None:
+        # v3.10: 내용이 화면보다 짧으면 범위를 화면 높이에 맞춰 스크롤되지 않게 한다.
+        height = max(self._inner.winfo_reqheight(), self._canvas.winfo_height())
+        self._canvas.configure(scrollregion=(0, 0, self._canvas.winfo_width(), height))
 
     def _on_canvas_configure(self, event) -> None:
         # keep inner frame matching canvas width
@@ -218,6 +223,7 @@ class ObjectGallery(ttk.Frame):
             self._relayout()
         else:
             self._current_cols = new_cols
+        self._update_scrollregion()
 
     def _bind_wheel(self, _event) -> None:
         # Windows/macOS use MouseWheel, Linux uses Button-4/5

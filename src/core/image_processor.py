@@ -78,18 +78,23 @@ def save_image(image, path, format: str = "PNG") -> None:
     out.save(str(path), format=fmt)
 
 
+_OPAQUE_ALPHA = 250  # 가장 투명한 픽셀도 이 값 이상이면 투명한 곳이 없는 이미지로 본다
+
+
 def load_image(path):
-    """Load PIL.Image from disk preserving alpha channel if present."""
+    """Load PIL.Image from disk preserving alpha channel if it has any transparency.
+
+    v3.8.2: 전부 불투명한 알파는 버린다. 남겨 두면 알파 마스크 경로(L11)에서 전체가 한 객체로 잡혀
+    배경색 설정이 무시된다. v3.10: 254 가 섞인 사실상 불투명한 알파도 버린다 (실제 상품 PNG 사례).
+    """
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"image not found: {p}")
     img = Image.open(p)
     img.load()
     # convert to canonical mode but keep alpha
-    if img.mode == "RGBA":
-        return img
-    if img.mode == "LA":
-        return img.convert("RGBA")
-    if img.mode == "P" and "transparency" in img.info:
-        return img.convert("RGBA")
+    if img.mode in ("RGBA", "LA") or "transparency" in img.info:
+        rgba = img.convert("RGBA")
+        if rgba.getchannel("A").getextrema()[0] < _OPAQUE_ALPHA:
+            return rgba
     return img.convert("RGB")
